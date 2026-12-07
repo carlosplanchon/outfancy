@@ -27,13 +27,13 @@ classifiers = [
 ]
 
 dependencies = [
-  "typer>=0.9"
+  "typer>=0.16"
 ]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=8",
-  "pytest-cov"
+  "pytest-cov>=7.1"
 ]
 
 [project.scripts]
