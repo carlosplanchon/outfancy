@@ -230,6 +230,33 @@ class TestInputFile:
         assert result.exit_code == 0
         assert result.output == runner.invoke(app, ["chart", str(without_bom)]).output
 
+    def test_bom_is_skipped_in_stdin(self, fixed_terminal):
+        # Regression: as in a file, the BOM made the first x unreadable.
+        result = runner.invoke(app, ["chart"], input="\ufeff1,10\n2,25\n3,15\n")
+        assert result.exit_code == 0
+        assert result.output == runner.invoke(app, ["chart"], input="1,10\n2,25\n3,15\n").output
+
+    def test_missing_file_is_reported(self, tmp_path):
+        # Regression: used to crash with FileNotFoundError.
+        path = tmp_path / "missing.csv"
+        result = runner.invoke(app, ["table", str(path)])
+        assert result.exit_code == 1
+        assert f"Cannot read '{path}': " in result.output
+
+    def test_file_that_is_not_utf8_is_reported(self, tmp_path):
+        # Regression: used to crash with UnicodeDecodeError.
+        path = tmp_path / "latin1.csv"
+        path.write_bytes("niño,1\n".encode("latin-1"))
+        result = runner.invoke(app, ["table", str(path)])
+        assert result.exit_code == 1
+        assert f"Cannot read '{path}': it is not UTF-8 text." in result.output
+
+    def test_stdin_that_is_not_utf8_is_reported(self):
+        # Regression: used to crash with UnicodeDecodeError.
+        result = runner.invoke(app, ["table"], input="niño,1\n".encode("latin-1"))
+        assert result.exit_code == 1
+        assert "Cannot read stdin: it is not UTF-8 text." in result.output
+
 
 class TestParsers:
     def test_parse_csv_with_headers(self):

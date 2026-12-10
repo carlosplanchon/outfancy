@@ -38,12 +38,26 @@ def _main(
 
 
 def _read_input(file: Optional[str]) -> str:
-    if file:
-        # UTF-8 whatever the locale; "-sig" also drops the BOM that some
-        # programs write at the start of the file.
-        with open(file, encoding="utf-8-sig") as f:
-            return f.read()
-    return sys.stdin.read()
+    """Return the text of ``file``, or of stdin when there is no file.
+
+    When the input cannot be read, the error is reported and the command
+    exits with status 1.
+    """
+    source = f"'{file}'" if file else "stdin"
+    try:
+        if file:
+            # UTF-8 whatever the locale; "-sig" also drops the BOM that some
+            # programs write at the start of the file.
+            with open(file, encoding="utf-8-sig") as f:
+                return f.read()
+        # A BOM can also come through a pipe.
+        return sys.stdin.read().removeprefix("\ufeff")
+    except OSError as error:
+        typer.echo(f"Cannot read {source}: {error.strerror or error}.", err=True)
+        raise typer.Exit(1)
+    except UnicodeDecodeError as error:
+        typer.echo(f"Cannot read {source}: it is not {error.encoding.upper()} text.", err=True)
+        raise typer.Exit(1)
 
 
 def _parse_csv(text: str, delimiter: str = ",", has_headers: bool = False) -> tuple[list[str] | None, list[tuple]]:
