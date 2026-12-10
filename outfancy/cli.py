@@ -123,7 +123,11 @@ def table(
     text = _read_input(file)
 
     if json_input:
-        detected_labels, rows = _parse_json(text)
+        try:
+            detected_labels, rows = _parse_json(text)
+        except json.JSONDecodeError as error:
+            typer.echo(f"Invalid JSON: {error}", err=True)
+            raise typer.Exit(1)
     elif tsv:
         detected_labels, rows = _parse_csv(text, delimiter="\t", has_headers=has_headers)
     else:

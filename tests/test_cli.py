@@ -70,6 +70,13 @@ class TestTableCommand:
         assert result.exit_code == 1
         assert "No data" in result.output
 
+    def test_invalid_json_is_reported(self):
+        # Regression: used to crash with JSONDecodeError.
+        result = runner.invoke(app, ["table", "--json"], input='[{"a": 1')
+        assert result.exit_code == 1
+        assert "Invalid JSON: " in result.output
+        assert "line 1 column 9" in result.output
+
 
 class TestRowsOfDifferentLength:
     # The table is as wide as its widest row; missing cells are left empty.
