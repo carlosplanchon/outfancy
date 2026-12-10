@@ -39,7 +39,9 @@ def _main(
 
 def _read_input(file: Optional[str]) -> str:
     if file:
-        with open(file) as f:
+        # UTF-8 whatever the locale; "-sig" also drops the BOM that some
+        # programs write at the start of the file.
+        with open(file, encoding="utf-8-sig") as f:
             return f.read()
     return sys.stdin.read()
 

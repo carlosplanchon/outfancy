@@ -1,13 +1,21 @@
 """Tests for the Typer CLI in ``outfancy.cli``."""
 
+import os
 import re
+import subprocess
+import sys
+from pathlib import Path
 
 from typer.testing import CliRunner
 
+import outfancy
 from outfancy.cli import _parse_csv, _parse_json, _parse_order, app
 from outfancy.widgets import remove_colors
 
 runner = CliRunner()
+
+# Folder that holds the package under test, so a child interpreter imports the same one.
+PACKAGE_PARENT = str(Path(outfancy.__file__).resolve().parent.parent)
 
 
 def plain(result):
@@ -158,6 +166,62 @@ class TestChartCommand:
         result = runner.invoke(app, ["chart"], input="notanumber")
         assert result.exit_code == 1
         assert "No valid x,y pairs" in result.output
+
+
+class TestInputFile:
+    def test_is_read_as_utf8_whatever_the_locale(self, tmp_path):
+        # A locale whose encoding is not UTF-8, as on Windows: the C locale
+        # (ASCII), with locale coercion and UTF-8 mode (the default from
+        # Python 3.15) turned off. The output stays in UTF-8: only the
+        # reading of the file is tested.
+        path = tmp_path / "data.csv"
+        path.write_text("ñandú,été\n", encoding="utf-8")
+        env = {
+            **os.environ,
+            "PYTHONPATH": PACKAGE_PARENT,
+            "LC_ALL": "C",
+            "PYTHONCOERCECLOCALE": "0",
+            "PYTHONUTF8": "0",
+            "PYTHONIOENCODING": "utf-8",
+        }
+        result = subprocess.run(
+            [sys.executable, "-c", "from outfancy.cli import main; main()",
+             "table", "--no-labels", str(path)],
+            env=env, capture_output=True, encoding="utf-8",
+        )
+        assert result.returncode == 0, result.stderr
+        assert "ñandú" in result.stdout
+        assert "été" in result.stdout
+
+    # Some programs start a UTF-8 file with a BOM (U+FEFF), which is not part
+    # of the data.
+
+    def test_bom_is_skipped_in_a_csv_file(self, tmp_path, fixed_terminal):
+        # Regression: the BOM used to take the place of the first header.
+        path = tmp_path / "data.csv"
+        path.write_bytes(b"\xef\xbb\xbfa,b\n1,2\n")
+        result = runner.invoke(app, ["table", "--has-headers", str(path)])
+        assert result.exit_code == 0
+        assert plain_lines(result) == [" a b", " 1 2"]
+
+    def test_bom_is_skipped_in_a_json_file(self, tmp_path, fixed_terminal):
+        # Regression: json.loads rejects a leading BOM, so this used to crash.
+        path = tmp_path / "data.json"
+        path.write_bytes(b'\xef\xbb\xbf[{"a": 1, "b": 2}]')
+        result = runner.invoke(app, ["table", "--json", str(path)])
+        assert result.exit_code == 0
+        assert plain_lines(result) == [" a b", " 1 2"]
+
+    def test_bom_is_skipped_in_a_chart_file(self, tmp_path, fixed_terminal):
+        # Regression: the BOM made the first x unreadable, so that point was
+        # silently left out of the chart.
+        with_bom = tmp_path / "with_bom.csv"
+        with_bom.write_bytes(b"\xef\xbb\xbf1,10\n2,25\n3,15\n")
+        without_bom = tmp_path / "without_bom.csv"
+        without_bom.write_bytes(b"1,10\n2,25\n3,15\n")
+        result = runner.invoke(app, ["chart", str(with_bom)])
+        assert result.exit_code == 0
+        assert result.output == runner.invoke(app, ["chart", str(without_bom)]).output
 
 
 class TestParsers:
