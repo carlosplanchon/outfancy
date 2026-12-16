@@ -6,12 +6,10 @@ on:
       - "v*"
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
-    environment: pypi
     permissions:
-      id-token: write   # OIDC authentication to PyPI (trusted publishing)
-      contents: write   # create the GitHub Release
+      contents: read
 
     steps:
       - uses: actions/checkout@v7
@@ -30,7 +28,9 @@ jobs:
         # Full version: setup-uv has no major tags (like v10) since v8.
         uses: astral-sh/setup-uv@v10.3.3
         with:
-          enable-cache: true
+          # No uv cache here: what goes to PyPI is built from scratch, never from
+          # a cache that another run saved.
+          enable-cache: false
 
       - name: Run tests
         run: |
@@ -41,10 +41,52 @@ jobs:
       - name: Build distributions
         run: uv build
 
+      - name: Upload the distributions
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # Kept apart from the build on purpose: this is the only job that can get a
+  # PyPI token, so it runs no build tool and installs no packages. It only
+  # downloads what the build job made and uploads it.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write   # OIDC authentication to PyPI (trusted publishing)
+
+    steps:
+      - name: Download the distributions
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      # Trusted publishing: trades the OIDC token for a short-lived PyPI token.
+      # The action also generates and uploads the attestations.
       - name: Publish to PyPI
-        run: uv publish
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  # Runs only once PyPI has accepted the upload. It gets no PyPI token, only
+  # write access to the repository, which it needs to create the release.
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the GitHub Release
+
+    steps:
+      - name: Download the distributions
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+        # There is no checkout in this job, so gh is told which repository to use.
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes
